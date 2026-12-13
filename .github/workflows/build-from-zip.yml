@@ -16,7 +16,9 @@ jobs:
 
       - name: Extract project archive
         run: |
-          unzip -o GOAL_SCANNER_2_0_source.zip -d .
+          mkdir extracted
+          unzip -o GOAL_SCANNER_2_0_source.zip -d extracted
+          cp -a extracted/GOAL_SCANNER_2_0/. .
           ls -la
           test -d android
 
