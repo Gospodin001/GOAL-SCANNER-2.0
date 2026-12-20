@@ -51,6 +51,7 @@ private fun GoalScannerApp() {
     var highOnly by remember { mutableStateOf(false) }
     var lastError by remember { mutableStateOf("") }
     var handballKey by remember { mutableStateOf(context.getSharedPreferences("goal_scanner_data", 0).getString("handball_api_key", "").orEmpty()) }
+    var hockeyKey by remember { mutableStateOf(context.getSharedPreferences("goal_scanner_data", 0).getString("hockey_api_key", "").orEmpty()) }
     val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
 
@@ -98,18 +99,24 @@ private fun GoalScannerApp() {
                         colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Accent, selectedLabelColor = Bg))
                 }
             }
-            if (sport == "Гандбол") {
+            if (sport == "Гандбол" || sport == "Хоккей") {
+                val isHockey = sport == "Хоккей"
                 Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(13.dp)) {
                     Column(Modifier.fillMaxWidth().padding(10.dp)) {
-                        Text("БЕСПЛАТНЫЙ КЛЮЧ HANDBALL API", color = Accent, fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                        OutlinedTextField(value = handballKey, onValueChange = { handballKey = it },
+                        Text(if (isHockey) "БЕСПЛАТНЫЙ КЛЮЧ ICE HOCKEY API" else "БЕСПЛАТНЫЙ КЛЮЧ HANDBALL API", color = Accent, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                        OutlinedTextField(value = if (isHockey) hockeyKey else handballKey,
+                            onValueChange = { if (isHockey) hockeyKey = it else handballKey = it },
                             modifier = Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Вставь API-ключ") },
                             label = { Text("API key") })
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(onClick = { uriHandler.openUri("https://handballapi.com/") }) { Text("Получить бесплатный ключ") }
+                            TextButton(onClick = { uriHandler.openUri(if (isHockey) "https://icehockeyapi.com/" else "https://handballapi.com/") }) { Text("Получить бесплатный ключ") }
                             Spacer(Modifier.weight(1f))
-                            Button(onClick = { context.getSharedPreferences("goal_scanner_data", 0).edit().putString("handball_api_key", handballKey.trim()).apply(); refresh() },
-                                colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Bg)) { Text("Сохранить") }
+                            Button(onClick = {
+                                val keyName = if (isHockey) "hockey_api_key" else "handball_api_key"
+                                val keyValue = if (isHockey) hockeyKey else handballKey
+                                context.getSharedPreferences("goal_scanner_data", 0).edit().putString(keyName, keyValue.trim()).apply()
+                                refresh()
+                            }, colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Bg)) { Text("Сохранить") }
                         }
                     }
                 }
