@@ -24,7 +24,7 @@ data class Analysis(
     val expectedTotal: Double, val overLine: Double, val overProbability: Int,
     val homeProbability: Int, val drawProbability: Int, val awayProbability: Int,
     val sample: Int, val h2hCount: Int, val totalLines: List<Pair<Double, Int>>,
-    val hotHome: String, val hotAway: String, val high: Boolean
+    val hotHome: String, val hotAway: String, val reliable: Boolean, val high: Boolean
 )
 data class ScanResult(val matches: List<MatchRow>, val updatedAt: String, val warnings: List<String>, val sourceLabel: String)
 
@@ -202,23 +202,40 @@ object SportsRepository {
         val past = all.filter { it.finished && it.date < match.date }
         fun teamRecent(team: String) = past.filter { it.home == team || it.away == team }.sortedByDescending { it.date }.take(6)
         val h = teamRecent(match.home); val a = teamRecent(match.away)
-        fun avg(rows: List<MatchRow>) = if (rows.isEmpty()) 0.0 else rows.mapNotNull { it.total }.average()
-        val means = listOf(avg(h), avg(a)).filter { it > 0 }
-        val expected = if (means.isEmpty()) 0.0 else means.average()
+        fun avgTotal(rows: List<MatchRow>) = if (rows.isEmpty()) 0.0 else rows.mapNotNull { it.total }.average()
+        fun scored(rows: List<MatchRow>, team: String) = rows.mapNotNull { row ->
+            if (row.home == team) row.homeScore?.toDouble() else row.awayScore?.toDouble()
+        }.averageOrZero()
+        fun conceded(rows: List<MatchRow>, team: String) = rows.mapNotNull { row ->
+            if (row.home == team) row.awayScore?.toDouble() else row.homeScore?.toDouble()
+        }.averageOrZero()
+        val leagueRows = past.filter { it.league == match.league }
+        val leagueAvg = if (leagueRows.isNotEmpty()) avgTotal(leagueRows) else (avgTotal(h) + avgTotal(a)) / 2.0
+        val muForm = 0.40 * avgTotal(h) + 0.40 * avgTotal(a) + 0.20 * leagueAvg
+        val muMatchup = 0.25 * (scored(h, match.home) + conceded(a, match.away)) +
+            0.25 * (scored(a, match.away) + conceded(h, match.home)) + 0.50 * muForm
+        val expected = if (h.isEmpty() || a.isEmpty()) 0.0 else muMatchup
         val line = when (match.sport) {
             "Футбол" -> 2.5
             "Хоккей" -> 5.5
             "Баскетбол" -> 220.5
             else -> 55.5
         }
-        val sigma = when (match.sport) { "Футбол" -> 1.25; "Хоккей" -> 2.2; "Баскетбол" -> 22.0; else -> 8.0 }
-        val over = if (expected == 0.0) 0 else (100.0 / (1.0 + exp(-(expected - line) / sigma))).toInt().coerceIn(1, 99)
+        val sigma = when (match.sport) { "Футбол" -> 0.85; "Хоккей" -> 1.35; "Баскетбол" -> 11.0; else -> 4.2 }
+        fun pTotal(totalLine: Double): Double = if (expected == 0.0) 0.0 else 100.0 / (1.0 + exp(-(expected - totalLine) / sigma))
+        val history = (h + a).distinctBy { it.id }
+        fun pHistory(totalLine: Double): Double = if (history.isEmpty()) pTotal(totalLine) else
+            100.0 * history.count { (it.total ?: 0) > totalLine } / history.size
+        fun combinedProbability(totalLine: Double): Int = (0.65 * pTotal(totalLine) + 0.35 * pHistory(totalLine)).toInt().coerceIn(0, 99)
+        val over = combinedProbability(line)
+        val reliability = expected == 0.0 || kotlin.math.abs(pTotal(line) - pHistory(line)) <= 20.0
+        val threshold = if (match.sport == "Футбол" || match.sport == "Хоккей") 65 else 62
         val lines = when (match.sport) {
             "Футбол" -> listOf(1.5, 2.5, 3.5, 4.5, 5.5)
             "Хоккей" -> listOf(3.5, 4.5, 5.5, 6.5, 7.5)
             "Баскетбол" -> listOf(200.5, 210.5, 220.5, 230.5, 240.5)
             else -> listOf(45.5, 50.5, 55.5, 60.5, 65.5)
-        }.map { totalLine -> totalLine to if (expected == 0.0) 0 else (100.0 / (1.0 + exp(-(expected - totalLine) / sigma))).toInt().coerceIn(1, 99) }
+        }.map { totalLine -> totalLine to combinedProbability(totalLine) }
         val h2hCount = past.count { (it.home == match.home && it.away == match.away) || (it.home == match.away && it.away == match.home) }
         val homeDiff = h.mapNotNull { row -> row.total?.let { if (row.home == match.home) (row.homeScore!! - row.awayScore!!) else (row.awayScore!! - row.homeScore!!) } }.take(5).averageOrZero()
         val awayDiff = a.mapNotNull { row -> row.total?.let { if (row.home == match.away) (row.homeScore!! - row.awayScore!!) else (row.awayScore!! - row.homeScore!!) } }.take(5).averageOrZero()
@@ -231,7 +248,7 @@ object SportsRepository {
         if (match.state.lowercase(Locale.ROOT) in listOf("pre", "scheduled", "ns") && expected > 0) recordForecast(context, match, if (adjustedHome >= adjustedAway) match.home else match.away)
         val hTrend = trend(context, match.home)
         val aTrend = trend(context, match.away)
-        return Analysis(expected, line, over, adjustedHome, drawP, adjustedAway, minOf(h.size, a.size), h2hCount, lines, hTrend, aTrend, over >= 70 && minOf(h.size, a.size) >= 5)
+        return Analysis(expected, line, over, adjustedHome, drawP, adjustedAway, minOf(h.size, a.size), h2hCount, lines, hTrend, aTrend, reliability, over >= threshold && minOf(h.size, a.size) >= 5 && reliability)
     }
 
     private fun List<Int>.averageOrZero(): Double = if (isEmpty()) 0.0 else average()
