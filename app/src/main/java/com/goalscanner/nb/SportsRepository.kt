@@ -112,6 +112,21 @@ object SportsRepository {
                     warnings += "Ice Hockey API: ${e.message ?: e.javaClass.simpleName}"
                 }
             }
+        } else if (sport == "Баскетбол" && prefs.getString("basketball_api_key", "").orEmpty().isNotBlank()) {
+            val apiKey = prefs.getString("basketball_api_key", "").orEmpty()
+            try {
+                val day = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { add(Calendar.DAY_OF_YEAR, -30) }
+                val endDay = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { add(Calendar.DAY_OF_YEAR, 3) }
+                val dayFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+                while (!day.after(endDay)) {
+                    val date = dayFormat.format(day.time)
+                    val json = getJson("https://sportapi.ai/api/basketball/games/date/$date", apiKey, "X-Api-Key")
+                    parseBasketball(json, fresh)
+                    day.add(Calendar.DAY_OF_YEAR, 1)
+                }
+            } catch (e: Exception) {
+                warnings += "SportAPI Basketball: ${e.message ?: e.javaClass.simpleName}"
+            }
         } else {
             urls.forEach { endpoint ->
                 try {
@@ -159,7 +174,7 @@ object SportsRepository {
         val label = when (sport) {
             "Футбол" -> "ESPN Soccer · глобальная лента"
             "Хоккей" -> "ESPN NHL · только НХЛ"
-            "Баскетбол" -> "ESPN NBA · только НБА"
+            "Баскетбол" -> if (prefs.getString("basketball_api_key", "").orEmpty().isNotBlank()) "SportAPI · доступные лиги по бесплатному ключу" else "ESPN NBA · только НБА (ключ SportAPI расширяет охват)"
             else -> "Handball API · нужен бесплатный ключ"
         }
         return ScanResult(rows, updated, warnings, label)
@@ -263,6 +278,27 @@ object SportsRepository {
             MatchRow(o.optString("id"),o.optString("sport"),o.optString("league"),o.optString("date"),o.optString("home"),o.optString("away"),if(o.isNull("hs")) null else o.optInt("hs"),if(o.isNull("as")) null else o.optInt("as"),o.optString("state"),o.optString("source"))
         }
     } catch (_: Exception) { emptyList() }
+
+    private fun parseBasketball(json: JSONObject, target: MutableList<MatchRow>) {
+        val data = json.optJSONArray("data") ?: return
+        for (i in 0 until data.length()) {
+            val game = data.optJSONObject(i) ?: continue
+            val league = game.optJSONObject("league")
+            val home = game.optJSONObject("home")
+            val away = game.optJSONObject("away")
+            val homeName = home?.optString("name").orEmpty()
+            val awayName = away?.optString("name").orEmpty()
+            val leagueName = league?.optString("name").orEmpty()
+            val combined = "$homeName $awayName $leagueName".lowercase(Locale.ROOT)
+            if (excluded.any { combined.contains(it) }) continue
+            val status = game.optString("status")
+            val done = status in listOf("FT", "AOT", "AP", "FINAL")
+            val hs = if (home == null || home.isNull("score")) null else home.optInt("score")
+            val ascore = if (away == null || away.isNull("score")) null else away.optInt("score")
+            target += MatchRow(game.optString("id"), "Баскетбол", leagueName, game.optString("start"),
+                homeName, awayName, if (done) hs else null, if (done) ascore else null, status, "SportAPI")
+        }
+    }
 
     private fun parseIceHockey(data: org.json.JSONArray, target: MutableList<MatchRow>, allowedIds: Set<String>) {
         for (i in 0 until data.length()) {
