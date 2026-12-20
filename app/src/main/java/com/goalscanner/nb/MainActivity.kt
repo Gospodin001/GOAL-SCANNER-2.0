@@ -52,7 +52,7 @@ private fun GoalScannerApp() {
     var lastError by remember { mutableStateOf("") }
     var handballKey by remember { mutableStateOf(context.getSharedPreferences("goal_scanner_data", 0).getString("handball_api_key", "").orEmpty()) }
     var hockeyKey by remember { mutableStateOf(context.getSharedPreferences("goal_scanner_data", 0).getString("hockey_api_key", "").orEmpty()) }
-    var basketballKey by remember { mutableStateOf(context.getSharedPreferences("goal_scanner_data", 0).getString("basketball_api_key", "").orEmpty()) }
+    var sportApiKey by remember { mutableStateOf(context.getSharedPreferences("goal_scanner_data", 0).getString("sportapi_key", context.getSharedPreferences("goal_scanner_data", 0).getString("basketball_api_key", "")).orEmpty()) }
     val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
 
@@ -100,16 +100,16 @@ private fun GoalScannerApp() {
                         colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Accent, selectedLabelColor = Bg))
                 }
             }
-            if (sport == "Гандбол" || sport == "Хоккей" || sport == "Баскетбол") {
-                val keyName = when (sport) { "Хоккей" -> "hockey_api_key"; "Баскетбол" -> "basketball_api_key"; else -> "handball_api_key" }
-                val keyValue = when (sport) { "Хоккей" -> hockeyKey; "Баскетбол" -> basketballKey; else -> handballKey }
-                val keyTitle = when (sport) { "Хоккей" -> "ICE HOCKEY API"; "Баскетбол" -> "SPORTAPI BASKETBALL"; else -> "HANDBALL API" }
-                val keyUrl = when (sport) { "Хоккей" -> "https://icehockeyapi.com/"; "Баскетбол" -> "https://sportapi.ai/"; else -> "https://handballapi.com/" }
+            if (sport == "Гандбол" || sport == "Хоккей" || sport == "Баскетбол" || sport == "Футбол") {
+                val keyName = when (sport) { "Хоккей" -> "hockey_api_key"; "Гандбол" -> "handball_api_key"; else -> "sportapi_key" }
+                val keyValue = when (sport) { "Хоккей" -> hockeyKey; "Гандбол" -> handballKey; else -> sportApiKey }
+                val keyTitle = when (sport) { "Хоккей" -> "ICE HOCKEY API"; "Гандбол" -> "HANDBALL API"; else -> "SPORTAPI · ФУТБОЛ + БАСКЕТБОЛ" }
+                val keyUrl = when (sport) { "Хоккей" -> "https://icehockeyapi.com/"; "Гандбол" -> "https://handballapi.com/"; else -> "https://sportapi.ai/" }
                 Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(13.dp)) {
                     Column(Modifier.fillMaxWidth().padding(10.dp)) {
                         Text("БЕСПЛАТНЫЙ КЛЮЧ $keyTitle", color = Accent, fontWeight = FontWeight.Bold, fontSize = 11.sp)
                         OutlinedTextField(value = keyValue,
-                            onValueChange = { value -> when (sport) { "Хоккей" -> hockeyKey = value; "Баскетбол" -> basketballKey = value; else -> handballKey = value } },
+                            onValueChange = { value -> when (sport) { "Хоккей" -> hockeyKey = value; "Гандбол" -> handballKey = value; else -> sportApiKey = value } },
                             modifier = Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Вставь API-ключ") },
                             label = { Text("API key") })
                         Row(verticalAlignment = Alignment.CenterVertically) {
