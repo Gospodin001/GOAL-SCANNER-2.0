@@ -22,7 +22,8 @@ data class MatchRow(
 data class Analysis(
     val expectedTotal: Double, val overLine: Double, val overProbability: Int,
     val homeProbability: Int, val drawProbability: Int, val awayProbability: Int,
-    val sample: Int, val hotHome: String, val hotAway: String, val high: Boolean
+    val sample: Int, val h2hCount: Int, val totalLines: List<Pair<Double, Int>>,
+    val hotHome: String, val hotAway: String, val high: Boolean
 )
 data class ScanResult(val matches: List<MatchRow>, val updatedAt: String, val warnings: List<String>, val sourceLabel: String)
 
@@ -130,6 +131,13 @@ object SportsRepository {
         }
         val sigma = when (match.sport) { "Футбол" -> 1.25; "Хоккей" -> 2.2; "Баскетбол" -> 22.0; else -> 8.0 }
         val over = if (expected == 0.0) 0 else (100.0 / (1.0 + exp(-(expected - line) / sigma))).toInt().coerceIn(1, 99)
+        val lines = when (match.sport) {
+            "Футбол" -> listOf(1.5, 2.5, 3.5, 4.5, 5.5)
+            "Хоккей" -> listOf(3.5, 4.5, 5.5, 6.5, 7.5)
+            "Баскетбол" -> listOf(200.5, 210.5, 220.5, 230.5, 240.5)
+            else -> listOf(45.5, 50.5, 55.5, 60.5, 65.5)
+        }.map { totalLine -> totalLine to if (expected == 0.0) 0 else (100.0 / (1.0 + exp(-(expected - totalLine) / sigma))).toInt().coerceIn(1, 99) }
+        val h2hCount = past.count { (it.home == match.home && it.away == match.away) || (it.home == match.away && it.away == match.home) }
         val homeDiff = h.mapNotNull { row -> row.total?.let { if (row.home == match.home) (row.homeScore!! - row.awayScore!!) else (row.awayScore!! - row.homeScore!!) } }.take(5).averageOrZero()
         val awayDiff = a.mapNotNull { row -> row.total?.let { if (row.home == match.away) (row.homeScore!! - row.awayScore!!) else (row.awayScore!! - row.homeScore!!) } }.take(5).averageOrZero()
         val edge = homeDiff - awayDiff
@@ -141,7 +149,7 @@ object SportsRepository {
         if (!match.finished && expected > 0) recordForecast(context, match, if (adjustedHome >= adjustedAway) match.home else match.away)
         val hTrend = trend(context, match.home)
         val aTrend = trend(context, match.away)
-        return Analysis(expected, line, over, adjustedHome, drawP, adjustedAway, minOf(h.size, a.size), hTrend, aTrend, over >= 70 && minOf(h.size, a.size) >= 5)
+        return Analysis(expected, line, over, adjustedHome, drawP, adjustedAway, minOf(h.size, a.size), h2hCount, lines, hTrend, aTrend, over >= 70 && minOf(h.size, a.size) >= 5)
     }
 
     private fun List<Int>.averageOrZero(): Double = if (isEmpty()) 0.0 else average()
