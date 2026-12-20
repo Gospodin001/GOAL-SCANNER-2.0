@@ -82,7 +82,8 @@ object SportsRepository {
                                 val score = item.optString("score").toIntOrNull()
                                 if (item.optString("homeAway") == "home") { home = name; hs = score } else { away = name; ascore = score }
                             }
-                            if (home.isNotBlank() && away.isNotBlank()) fresh += MatchRow(event.optString("id"), sport, "NHL", event.optString("date"), home, away, hs, ascore, "pre", "ESPN")
+                            val state = comp.optJSONObject("status")?.optJSONObject("type")?.optString("state").orEmpty()
+                            if (home.isNotBlank() && away.isNotBlank()) fresh += MatchRow(event.optString("id"), sport, "NHL", event.optString("date"), home, away, hs, ascore, state, "ESPN")
                         }
                     } catch (e: Exception) { warnings += "ESPN NHL: ${e.message ?: e.javaClass.simpleName}" }
                 }
@@ -160,8 +161,9 @@ object SportsRepository {
                             if (c.optString("homeAway") == "home") { home = name; hs = score }
                             else { away = name; ascore = score }
                         }
-                        val league = event.optJSONObject("season")?.optString("name")
-                            ?: json.optJSONArray("leagues")?.optJSONObject(0)?.optString("name").orEmpty()
+                        val league = event.optJSONObject("league")?.optString("name")
+                            ?: json.optJSONArray("leagues")?.optJSONObject(0)?.optString("name")
+                            ?: event.optJSONObject("season")?.optString("name").orEmpty()
                         val state = comp.optJSONObject("status")?.optJSONObject("type")?.optString("state").orEmpty()
                         if (home.isBlank() || away.isBlank()) continue
                         val combined = "$home $away $league".lowercase(Locale.ROOT)
