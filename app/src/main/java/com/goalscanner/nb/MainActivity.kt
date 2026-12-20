@@ -6,6 +6,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
@@ -17,12 +18,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
 
 private val Bg = Color(0xFF0B1118)
 private val Panel = Color(0xFF151F2B)
 private val Accent = Color(0xFF55E69A)
 private val Muted = Color(0xFF91A0AF)
+private val Warning = Color(0xFFFFC66D)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -33,80 +39,130 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun GoalScannerApp() {
+    val context = LocalContext.current
     var sport by remember { mutableStateOf("Футбол") }
-    var status by remember { mutableStateOf("Проверка источника ещё не запускалась") }
-    var details by remember { mutableStateOf("NB-Bet: не проверено") }
+    var rows by remember { mutableStateOf<List<MatchRow>>(emptyList()) }
+    var updated by remember { mutableStateOf("ещё не обновлялось") }
+    var source by remember { mutableStateOf("Источник не выбран") }
+    var warnings by remember { mutableStateOf(listOf("Нажми «Сканировать», чтобы загрузить матчи.")) }
     var loading by remember { mutableStateOf(false) }
+    var tab by remember { mutableStateOf("Предстоящие") }
+    var highOnly by remember { mutableStateOf(false) }
+    var lastError by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+
+    fun refresh() {
+        if (loading) return
+        loading = true
+        lastError = ""
+        scope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) { SportsRepository.scan(context, sport) }
+                rows = result.matches
+                updated = result.updatedAt
+                source = result.sourceLabel
+                warnings = result.warnings
+            } catch (e: Exception) {
+                lastError = e.message ?: "Неизвестная ошибка"
+            } finally { loading = false }
+        }
+    }
+
+    val today = LocalDate.now()
+    val upcoming = rows.filter { !it.finished && safeDate(it.date)?.let { d -> !d.isBefore(today) && !d.isAfter(today.plusDays(3)) } == true }
+    val recent = rows.filter { it.finished && safeDate(it.date)?.let { d -> !d.isBefore(today.minusDays(2)) && !d.isAfter(today) } == true }
+    val display = (if (tab == "Предстоящие") upcoming else recent).filter { match ->
+        !highOnly || (tab == "Предстоящие" && SportsRepository.analyze(context, match).high)
+    }
+
     MaterialTheme(colorScheme = darkColorScheme(background = Bg, surface = Panel, primary = Accent, onBackground = Color.White, onSurface = Color.White)) {
-        Column(Modifier.fillMaxSize().background(Bg).padding(16.dp)) {
-            Text("GOAL SCANNER", color = Accent, fontSize = 25.sp, fontWeight = FontWeight.Black)
-            Text("NB 1.0 · независимая сборка", color = Muted, fontSize = 12.sp)
-            Spacer(Modifier.height(20.dp))
-            Text("ВИД СПОРТА", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        Column(Modifier.fillMaxSize().background(Bg).padding(horizontal = 14.dp, vertical = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("GOAL SCANNER", color = Accent, fontSize = 24.sp, fontWeight = FontWeight.Black)
+                    Text("NB 1.1 · спортивная аналитика", color = Muted, fontSize = 11.sp)
+                }
+                Button(onClick = { refresh() }, enabled = !loading, colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Bg), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)) {
+                    Icon(Icons.Default.Refresh, null, Modifier.size(17.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text(if (loading) "Загрузка" else "Сканировать")
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                 listOf("Футбол", "Хоккей", "Баскетбол", "Гандбол").forEach { item ->
-                    FilterChip(selected = sport == item, onClick = { sport = item }, label = { Text(item, fontSize = 11.sp) },
+                    FilterChip(selected = sport == item, onClick = { sport = item; rows = emptyList(); warnings = listOf("Нажми «Сканировать» для загрузки $item.") }, label = { Text(item, fontSize = 10.sp) },
                         colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Accent, selectedLabelColor = Bg))
                 }
             }
-            Spacer(Modifier.height(18.dp))
-            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
-                Column(Modifier.padding(16.dp)) {
-                    Text("ИСТОЧНИК ДАННЫХ", color = Accent, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(8.dp))
-                    Text("NB-Bet · бесплатный доступ", fontWeight = FontWeight.SemiBold)
-                    Text(details, color = Muted, fontSize = 12.sp)
-                    Spacer(Modifier.height(12.dp))
-                    Button(onClick = {
-                        loading = true
-                        status = "Проверяем доступность NB-Bet…"
-                        scope.launch {
-                            details = NbBetProbe.check()
-                            status = if (details.startsWith("Сайт отвечает")) "Проверка завершена" else "Нужна дополнительная проверка"
-                            loading = false
-                        }
-                    }, enabled = !loading, colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Bg)) {
-                        Icon(Icons.Default.Refresh, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text(if (loading) "Проверяем…" else "Проверить NB-Bet")
+            Spacer(Modifier.height(10.dp))
+            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(13.dp)) {
+                Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                    Text("ИСТОЧНИК: $source", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("Последнее обновление: $updated", color = Muted, fontSize = 11.sp)
+                    if (warnings.isNotEmpty()) {
+                        Spacer(Modifier.height(5.dp))
+                        warnings.forEach { Text("• $it", color = Warning, fontSize = 10.sp) }
+                    }
+                    if (lastError.isNotBlank()) Text("Ошибка: $lastError", color = Warning, fontSize = 11.sp)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    listOf("Предстоящие", "Результаты").forEach { value ->
+                        FilterChip(selected = tab == value, onClick = { tab = value }, label = { Text(value, fontSize = 11.sp) },
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Accent, selectedLabelColor = Bg))
                     }
                 }
-            }
-            Spacer(Modifier.height(14.dp))
-            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
-                Column(Modifier.padding(16.dp)) {
-                    Text("СТАТУС СКАНЕРА", color = Accent, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(6.dp))
-                    Text(status)
-                    Spacer(Modifier.height(5.dp))
-                    Text("Матчи и прогнозы появятся после подключения и проверки источников. Демонстрационные данные не используются.", color = Muted, fontSize = 12.sp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("HIGH", color = Muted, fontSize = 11.sp)
+                    Switch(checked = highOnly, onCheckedChange = { highOnly = it }, modifier = Modifier.height(30.dp),
+                        colors = SwitchDefaults.colors(checkedThumbColor = Bg, checkedTrackColor = Accent))
                 }
             }
-            Spacer(Modifier.height(14.dp))
-            Text("РАЗДЕЛЫ", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                item { FeatureRow("Матчи", "Расписание и результаты") }
-                item { FeatureRow("Тоталы", "ТБ / ТМ и индивидуальные тоталы") }
-                item { FeatureRow("Hot Trend", "Форма команды на последних 6 матчах") }
-                item { FeatureRow("История", "H2H и последние результаты") }
-                item { FeatureRow("Надёжность данных", "Дата обновления и предупреждения") }
+            Text(if (tab == "Предстоящие") "Сегодня + 3 дня · ${display.size} матчей" else "Последние 2 дня · ${display.size} результатов", color = Muted, fontSize = 11.sp)
+            Spacer(Modifier.height(6.dp))
+            if (display.isEmpty() && !loading) {
+                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                    Text(if (rows.isEmpty()) "Данных пока нет. Запусти сканирование." else "Матчей в этом разделе нет.", color = Muted)
+                }
+            } else {
+                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(display, key = { it.id }) { match -> MatchCard(match, if (match.finished) null else SportsRepository.analyze(context, match)) }
+                }
             }
-            Spacer(Modifier.weight(1f))
-            Text("Версия 1.0 · источник пока в режиме проверки", color = Muted, fontSize = 10.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+            Text("Источники не гарантируют полный охват всех стран и лиг. Прогноз — статистическая оценка, не гарантия результата.", color = Muted, fontSize = 9.sp)
         }
     }
 }
 
+private fun safeDate(value: String): LocalDate? = try { LocalDate.parse(value.take(10)) } catch (_: Exception) { null }
+
 @Composable
-private fun FeatureRow(title: String, subtitle: String) {
-    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(12.dp)) {
-        Row(Modifier.fillMaxWidth().padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(title, fontWeight = FontWeight.SemiBold)
-                Text(subtitle, color = Muted, fontSize = 11.sp)
+private fun MatchCard(match: MatchRow, analysis: Analysis?) {
+    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(14.dp)) {
+        Column(Modifier.fillMaxWidth().padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(match.league.ifBlank { match.sport }, color = Muted, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                Text(match.date.replace("T", " ").take(16), color = Muted, fontSize = 10.sp)
             }
-            Text("—", color = Accent, fontSize = 20.sp)
+            Spacer(Modifier.height(7.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(match.home, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), fontSize = 14.sp)
+                Text(if (match.finished) "${match.homeScore} : ${match.awayScore}" else "— : —", color = Accent, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text(match.away, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), fontSize = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+            }
+            if (analysis != null) {
+                Spacer(Modifier.height(8.dp))
+                Divider(color = Bg)
+                Spacer(Modifier.height(7.dp))
+                Text("П1 ${analysis.homeProbability}%  ·  X ${analysis.drawProbability}%  ·  П2 ${analysis.awayProbability}%", color = Color.White, fontSize = 11.sp)
+                Text("Ожидаемый тотал: ${"%.1f".format(java.util.Locale.US, analysis.expectedTotal)}  |  ТБ ${analysis.overLine}: ${analysis.overProbability}%", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("Выборка: ${analysis.sample} последних матчей на команду · Hot Trend: ${match.home} — ${analysis.hotHome}; ${match.away} — ${analysis.hotAway}", color = Muted, fontSize = 9.sp)
+                if (analysis.sample < 5) Text("Недостаточно истории для надёжного HIGH", color = Warning, fontSize = 10.sp)
+                else if (analysis.high) Text("HIGH: оценка ТБ выше 70%", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            }
         }
     }
 }
