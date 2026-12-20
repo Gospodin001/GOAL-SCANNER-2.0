@@ -82,7 +82,7 @@ object SportsRepository {
         val key = "cache_$sport"
         if (deduped.isNotEmpty()) {
             prefs.edit().putString(key, encode(deduped)).putLong("updated_$sport", System.currentTimeMillis()).apply()
-            saveForecasts(context, deduped)
+            settleForecasts(context, deduped)
         } else {
             warnings += "Свежие данные не получены. Показан кэш, если он есть; старые матчи не считаются актуальными."
         }
@@ -124,48 +124,60 @@ object SportsRepository {
         val drawP = if (match.sport == "Футбол") 25 else 0
         val adjustedHome = if (drawP > 0) (homeP * 0.75).toInt() else homeP
         val adjustedAway = if (drawP > 0) (awayP * 0.75).toInt() else awayP
+        if (!match.finished && expected > 0) recordForecast(context, match, if (adjustedHome >= adjustedAway) match.home else match.away)
         val hTrend = trend(context, match.home)
         val aTrend = trend(context, match.away)
         return Analysis(expected, line, over, adjustedHome, drawP, adjustedAway, minOf(h.size, a.size), hTrend, aTrend, over >= 70 && minOf(h.size, a.size) >= 5)
     }
 
-    private fun Double.Companion.averageOrZero(): Double = 0.0
-    private fun List<Double>.averageOrZero(): Double = if (isEmpty()) 0.0 else average()
+    private fun List<Int>.averageOrZero(): Double = if (isEmpty()) 0.0 else average()
 
     private fun trend(context: Context, team: String): String {
-        val p = context.getSharedPreferences(PREFS, 0)
-        val obj = try { JSONObject(p.getString("forecast_history", "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
-        val arr = obj.optJSONArray(team) ?: return "недостаточно прогнозов"
-        var correct = 0; var checked = 0
-        for (i in arr.length() - 1 downTo 0) {
-            val item = arr.optJSONObject(i) ?: continue
-            if (!item.optBoolean("settled")) continue
-            checked++
-            if (item.optBoolean("correct")) correct++
-            if (checked == 6) break
+        val arr = forecasts(context).let { all ->
+            (0 until all.length()).mapNotNull { all.optJSONObject(it) }
+                .filter { it.optString("team") == team && it.optBoolean("settled") }
+                .sortedBy { it.optString("date") }
         }
-        return if (checked < 6) "накоплено $checked/6" else "$correct/6 верно"
+        if (arr.size < 6) return "накоплено ${arr.size}/6"
+        val last = arr.takeLast(6)
+        return "${last.count { it.optBoolean("correct") }}/6 верно"
     }
 
-    private fun saveForecasts(context: Context, rows: List<MatchRow>) {
-        val p = context.getSharedPreferences(PREFS, 0)
-        val obj = try { JSONObject(p.getString("forecast_history", "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
-        rows.filter { it.finished }.forEach { m ->
-            listOf(m.home, m.away).forEach { team ->
-                val arr = obj.optJSONArray(team) ?: org.json.JSONArray()
-                for (i in 0 until arr.length()) {
-                    val old = arr.optJSONObject(i)
-                    if (old?.optString("id") == m.id) return@forEach
+    private fun forecasts(context: Context): org.json.JSONArray {
+        val raw = context.getSharedPreferences(PREFS, 0).getString("forecasts", "[]")
+        return try { org.json.JSONArray(raw ?: "[]") } catch (_: Exception) { org.json.JSONArray() }
+    }
+
+    private fun recordForecast(context: Context, match: MatchRow, predictedWinner: String) {
+        val prefs = context.getSharedPreferences(PREFS, 0)
+        val arr = forecasts(context)
+        for (i in 0 until arr.length()) if (arr.optJSONObject(i)?.optString("id") == match.id) return
+        listOf(match.home, match.away).forEach { team ->
+            arr.put(JSONObject().put("id", match.id).put("date", match.date).put("team", team)
+                .put("predictedWinner", predictedWinner).put("settled", false))
+        }
+        prefs.edit().putString("forecasts", arr.toString()).apply()
+    }
+
+    private fun settleForecasts(context: Context, rows: List<MatchRow>) {
+        val prefs = context.getSharedPreferences(PREFS, 0)
+        val arr = forecasts(context)
+        var changed = false
+        rows.filter { it.finished }.forEach { match ->
+            val actualWinner = when {
+                match.homeScore!! > match.awayScore!! -> match.home
+                match.awayScore!! > match.homeScore!! -> match.away
+                else -> "Ничья"
+            }
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                if (item.optString("id") == match.id && !item.optBoolean("settled")) {
+                    item.put("settled", true).put("correct", item.optString("predictedWinner") == actualWinner)
+                    changed = true
                 }
-                val predictedHome = m.home
-                val forecast = JSONObject().put("id", m.id).put("settled", true)
-                    .put("correct", if (team == predictedHome) m.homeScore!! > m.awayScore!! else m.awayScore!! > m.homeScore!!)
-                arr.put(forecast)
-                while (arr.length() > 30) arr.remove(0)
-                obj.put(team, arr)
             }
         }
-        p.edit().putString("forecast_history", obj.toString()).apply()
+        if (changed) prefs.edit().putString("forecasts", arr.toString()).apply()
     }
 
     private fun encode(rows: List<MatchRow>): String = org.json.JSONArray().also { arr ->
