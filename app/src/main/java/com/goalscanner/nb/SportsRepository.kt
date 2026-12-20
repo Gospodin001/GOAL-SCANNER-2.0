@@ -16,7 +16,7 @@ data class MatchRow(
     val home: String, val away: String, val homeScore: Int?, val awayScore: Int?,
     val state: String, val source: String
 ) {
-    val finished: Boolean get() = homeScore != null && awayScore != null && state.lowercase(Locale.ROOT) in listOf("post", "final", "ft", "aet", "pens", "awarded")
+    val finished: Boolean get() = homeScore != null && awayScore != null && state.lowercase(Locale.ROOT) in listOf("post", "final", "ft", "aet", "aot", "pens", "awarded")
     val hasScore: Boolean get() = homeScore != null && awayScore != null
     val total: Int? get() = if (finished) homeScore!! + awayScore!! else null
 }
@@ -30,7 +30,7 @@ data class ScanResult(val matches: List<MatchRow>, val updatedAt: String, val wa
 
 object SportsRepository {
     private const val PREFS = "goal_scanner_data"
-    private val excluded = listOf("women", "woman", "women's", "female", "ladies", "girls", "frauen", "kvind", "kvinn", "kvinna", "damen", "mujer", "femmes", "femen", "wnba", "youth", "junior", "academy", "reserve", " u17", " u18", " u19", " u20", " u21", " u23", "u-17", "u-18", "u-19", "u-20", "u-21", "u-23", "under-17", "under-18", "under-19", "under-20", "under-21", " ii", " iii", " iv", " b team")
+    private val excluded = listOf("women", "woman", "women's", "female", "ladies", "girls", "frauen", "kvind", "kvinn", "kvinna", "damen", "mujer", "femmes", "femen", "wnba", "youth", "junior", "academy", "reserve", " u17", " u18", " u19", " u20", " u21", " u23", "u-17", "u-18", "u-19", "u-20", "u-21", "u-23", "under-17", "under-18", "under-19", "under-20", "under-21", "reserve team", "second team", "third team", "b team", "team b")
 
     fun scan(context: Context, sport: String): ScanResult {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
