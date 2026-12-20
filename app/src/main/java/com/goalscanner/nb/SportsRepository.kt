@@ -62,6 +62,56 @@ object SportsRepository {
                     warnings += "Handball API: ${e.message ?: e.javaClass.simpleName}"
                 }
             }
+        } else if (sport == "Хоккей") {
+            val apiKey = prefs.getString("hockey_api_key", "").orEmpty()
+            if (apiKey.isBlank()) {
+                warnings += "Для охвата взрослых хоккейных лиг (КХЛ, ВХЛ, МХЛ, NHL и др.) нужен бесплатный ключ Ice Hockey API. Без ключа доступна только базовая лента ESPN NHL."
+                urls.forEach { endpoint ->
+                    try {
+                        val json = getJson(endpoint)
+                        val events = json.optJSONArray("events") ?: return@forEach
+                        for (i in 0 until events.length()) {
+                            val event = events.optJSONObject(i) ?: continue
+                            val comp = event.optJSONArray("competitions")?.optJSONObject(0) ?: continue
+                            val competitors = comp.optJSONArray("competitors") ?: continue
+                            var home = ""; var away = ""; var hs: Int? = null; var ascore: Int? = null
+                            for (j in 0 until competitors.length()) {
+                                val item = competitors.optJSONObject(j) ?: continue
+                                val name = item.optJSONObject("team")?.optString("displayName").orEmpty()
+                                val score = item.optString("score").toIntOrNull()
+                                if (item.optString("homeAway") == "home") { home = name; hs = score } else { away = name; ascore = score }
+                            }
+                            if (home.isNotBlank() && away.isNotBlank()) fresh += MatchRow(event.optString("id"), sport, "NHL", event.optString("date"), home, away, hs, ascore, "pre", "ESPN")
+                        }
+                    } catch (e: Exception) { warnings += "ESPN NHL: ${e.message ?: e.javaClass.simpleName}" }
+                }
+            } else {
+                try {
+                    var leagueIds = prefs.getString("hockey_men_senior_leagues", null)
+                    if (leagueIds.isNullOrBlank()) {
+                        val ids = org.json.JSONArray()
+                        for (page in 1..7) {
+                            val leagues = getJson("https://api.icehockeyapi.com/v1/leagues?gender=men&age=senior&per_page=200&page=$page", apiKey).optJSONArray("data") ?: break
+                            for (i in 0 until leagues.length()) ids.put(leagues.optJSONObject(i)?.optString("id"))
+                            if (leagues.length() < 200) break
+                        }
+                        leagueIds = ids.toString()
+                        prefs.edit().putString("hockey_men_senior_leagues", leagueIds).apply()
+                    }
+                    val allowed = org.json.JSONArray(leagueIds)
+                    val allowedIds = (0 until allowed.length()).map { allowed.optString(it) }.toSet()
+                    val from = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(start.time)
+                    val to = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(end.time)
+                    for (page in 1..5) {
+                        val games = getJson("https://api.icehockeyapi.com/v1/games?from=$from&to=$to&per_page=200&page=$page", apiKey, "X-API-Key")
+                        val data = games.optJSONArray("data") ?: break
+                        parseIceHockey(data, fresh, allowedIds)
+                        if (data.length() < 200) break
+                    }
+                } catch (e: Exception) {
+                    warnings += "Ice Hockey API: ${e.message ?: e.javaClass.simpleName}"
+                }
+            }
         } else {
             urls.forEach { endpoint ->
                 try {
