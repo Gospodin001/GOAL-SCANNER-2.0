@@ -252,6 +252,7 @@ object SportsRepository {
     }
 
     private fun List<Int>.averageOrZero(): Double = if (isEmpty()) 0.0 else average()
+    private fun List<Double>.averageOrZero(): Double = if (isEmpty()) 0.0 else average()
 
     private fun trend(context: Context, team: String): String {
         val arr = forecasts(context).let { all ->
