@@ -1,0 +1,193 @@
+package com.goalscanner.nb
+
+import android.content.Context
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
+import java.util.TimeZone
+import kotlin.math.exp
+import kotlin.math.sqrt
+
+data class MatchRow(
+    val id: String, val sport: String, val league: String, val date: String,
+    val home: String, val away: String, val homeScore: Int?, val awayScore: Int?,
+    val state: String, val source: String
+) {
+    val finished: Boolean get() = homeScore != null && awayScore != null
+    val total: Int? get() = if (finished) homeScore!! + awayScore!! else null
+}
+data class Analysis(
+    val expectedTotal: Double, val overLine: Double, val overProbability: Int,
+    val homeProbability: Int, val drawProbability: Int, val awayProbability: Int,
+    val sample: Int, val hotHome: String, val hotAway: String, val high: Boolean
+)
+data class ScanResult(val matches: List<MatchRow>, val updatedAt: String, val warnings: List<String>, val sourceLabel: String)
+
+object SportsRepository {
+    private const val PREFS = "goal_scanner_data"
+    private val excluded = listOf("women", "woman", "female", "ladies", "girls", "youth", "junior", "academy", "reserve", " u17", " u18", " u19", " u20", " u21", " u23", "ii ", " b team")
+
+    fun scan(context: Context, sport: String): ScanResult {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val now = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
+        val start = (now.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -30) }
+        val end = (now.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, 3) }
+        val fmt = SimpleDateFormat("yyyyMMdd", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+        val dates = "${fmt.format(start.time)}-${fmt.format(end.time)}"
+        val urls = when (sport) {
+            "Футбол" -> listOf("https://site.api.espn.com/apis/site/v2/sports/soccer/all/scoreboard?dates=$dates&limit=500")
+            "Хоккей" -> listOf("https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard?dates=$dates&limit=500")
+            "Баскетбол" -> listOf("https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=$dates&limit=500")
+            else -> emptyList()
+        }
+        val warnings = mutableListOf<String>()
+        val fresh = mutableListOf<MatchRow>()
+        if (sport == "Гандбол") {
+            warnings += "Для гандбола найден специализированный источник Handball API. Он требует бесплатный ключ аккаунта; подключение ключа ещё не настроено."
+        } else {
+            urls.forEach { endpoint ->
+                try {
+                    val json = getJson(endpoint)
+                    val events = json.optJSONArray("events") ?: return@forEach
+                    for (i in 0 until events.length()) {
+                        val event = events.optJSONObject(i) ?: continue
+                        val comp = event.optJSONArray("competitions")?.optJSONObject(0) ?: continue
+                        val competitors = comp.optJSONArray("competitors") ?: continue
+                        var home = ""; var away = ""; var hs: Int? = null; var ascore: Int? = null
+                        for (j in 0 until competitors.length()) {
+                            val c = competitors.optJSONObject(j) ?: continue
+                            val team = c.optJSONObject("team")
+                            val name = team?.optString("displayName").orEmpty()
+                            val score = c.optString("score").toIntOrNull()
+                            if (c.optString("homeAway") == "home") { home = name; hs = score }
+                            else { away = name; ascore = score }
+                        }
+                        val league = event.optJSONObject("season")?.optString("name")
+                            ?: json.optJSONArray("leagues")?.optJSONObject(0)?.optString("name").orEmpty()
+                        val state = comp.optJSONObject("status")?.optJSONObject("type")?.optString("state").orEmpty()
+                        if (home.isBlank() || away.isBlank()) continue
+                        val combined = "$home $away $league".lowercase(Locale.ROOT)
+                        if (excluded.any { combined.contains(it) }) continue
+                        fresh += MatchRow(event.optString("id"), sport, league, event.optString("date"), home, away, hs, ascore, state, "ESPN")
+                    }
+                } catch (e: Exception) {
+                    warnings += "ESPN: ${e.message ?: e.javaClass.simpleName}"
+                }
+            }
+        }
+        val deduped = fresh.distinctBy { it.id }.sortedBy { it.date }
+        val key = "cache_$sport"
+        if (deduped.isNotEmpty()) {
+            prefs.edit().putString(key, encode(deduped)).putLong("updated_$sport", System.currentTimeMillis()).apply()
+            saveForecasts(context, deduped)
+        } else {
+            warnings += "Свежие данные не получены. Показан кэш, если он есть; старые матчи не считаются актуальными."
+        }
+        val rows = if (deduped.isNotEmpty()) deduped else decode(prefs.getString(key, null))
+        val time = prefs.getLong("updated_$sport", 0L)
+        val updated = if (time > 0) SimpleDateFormat("dd.MM.yyyy HH:mm", Locale("ru")).format(time) else "нет сохранённых данных"
+        if (deduped.isEmpty() && rows.isNotEmpty()) warnings += "КЭШ: данные обновлялись $updated. Расписание может быть устаревшим."
+        if (rows.isEmpty()) warnings += "Источник не вернул матчи за выбранный период."
+        val label = when (sport) {
+            "Футбол" -> "ESPN Soccer · глобальная лента"
+            "Хоккей" -> "ESPN NHL · только НХЛ"
+            "Баскетбол" -> "ESPN NBA · только НБА"
+            else -> "Handball API · нужен бесплатный ключ"
+        }
+        return ScanResult(rows, updated, warnings, label)
+    }
+
+    fun analyze(context: Context, match: MatchRow): Analysis {
+        val all = decode(context.getSharedPreferences(PREFS, 0).getString("cache_${match.sport}", null))
+        val past = all.filter { it.finished && it.date < match.date }
+        fun teamRecent(team: String) = past.filter { it.home == team || it.away == team }.sortedByDescending { it.date }.take(6)
+        val h = teamRecent(match.home); val a = teamRecent(match.away)
+        fun avg(rows: List<MatchRow>) = if (rows.isEmpty()) 0.0 else rows.mapNotNull { it.total }.average()
+        val means = listOf(avg(h), avg(a)).filter { it > 0 }
+        val expected = if (means.isEmpty()) 0.0 else means.average()
+        val line = when (match.sport) {
+            "Футбол" -> 2.5
+            "Хоккей" -> 5.5
+            "Баскетбол" -> 220.5
+            else -> 55.5
+        }
+        val sigma = when (match.sport) { "Футбол" -> 1.25; "Хоккей" -> 2.2; "Баскетбол" -> 22.0; else -> 8.0 }
+        val over = if (expected == 0.0) 0 else (100.0 / (1.0 + exp(-(expected - line) / sigma))).toInt().coerceIn(1, 99)
+        val homeDiff = h.mapNotNull { row -> row.total?.let { if (row.home == match.home) (row.homeScore!! - row.awayScore!!) else (row.awayScore!! - row.homeScore!!) } }.take(5).averageOrZero()
+        val awayDiff = a.mapNotNull { row -> row.total?.let { if (row.home == match.away) (row.homeScore!! - row.awayScore!!) else (row.awayScore!! - row.homeScore!!) } }.take(5).averageOrZero()
+        val edge = homeDiff - awayDiff
+        val homeP = (50 + edge * 2.2).toInt().coerceIn(5, 90)
+        val awayP = 100 - homeP
+        val drawP = if (match.sport == "Футбол") 25 else 0
+        val adjustedHome = if (drawP > 0) (homeP * 0.75).toInt() else homeP
+        val adjustedAway = if (drawP > 0) (awayP * 0.75).toInt() else awayP
+        val hTrend = trend(context, match.home)
+        val aTrend = trend(context, match.away)
+        return Analysis(expected, line, over, adjustedHome, drawP, adjustedAway, minOf(h.size, a.size), hTrend, aTrend, over >= 70 && minOf(h.size, a.size) >= 5)
+    }
+
+    private fun Double.Companion.averageOrZero(): Double = 0.0
+    private fun List<Double>.averageOrZero(): Double = if (isEmpty()) 0.0 else average()
+
+    private fun trend(context: Context, team: String): String {
+        val p = context.getSharedPreferences(PREFS, 0)
+        val obj = try { JSONObject(p.getString("forecast_history", "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
+        val arr = obj.optJSONArray(team) ?: return "недостаточно прогнозов"
+        var correct = 0; var checked = 0
+        for (i in arr.length() - 1 downTo 0) {
+            val item = arr.optJSONObject(i) ?: continue
+            if (!item.optBoolean("settled")) continue
+            checked++
+            if (item.optBoolean("correct")) correct++
+            if (checked == 6) break
+        }
+        return if (checked < 6) "накоплено $checked/6" else "$correct/6 верно"
+    }
+
+    private fun saveForecasts(context: Context, rows: List<MatchRow>) {
+        val p = context.getSharedPreferences(PREFS, 0)
+        val obj = try { JSONObject(p.getString("forecast_history", "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
+        rows.filter { it.finished }.forEach { m ->
+            listOf(m.home, m.away).forEach { team ->
+                val arr = obj.optJSONArray(team) ?: org.json.JSONArray()
+                for (i in 0 until arr.length()) {
+                    val old = arr.optJSONObject(i)
+                    if (old?.optString("id") == m.id) return@forEach
+                }
+                val predictedHome = m.home
+                val forecast = JSONObject().put("id", m.id).put("settled", true)
+                    .put("correct", if (team == predictedHome) m.homeScore!! > m.awayScore!! else m.awayScore!! > m.homeScore!!)
+                arr.put(forecast)
+                while (arr.length() > 30) arr.remove(0)
+                obj.put(team, arr)
+            }
+        }
+        p.edit().putString("forecast_history", obj.toString()).apply()
+    }
+
+    private fun encode(rows: List<MatchRow>): String = org.json.JSONArray().also { arr ->
+        rows.forEach { m -> arr.put(JSONObject().put("id",m.id).put("sport",m.sport).put("league",m.league).put("date",m.date).put("home",m.home).put("away",m.away).put("hs",m.homeScore ?: JSONObject.NULL).put("as",m.awayScore ?: JSONObject.NULL).put("state",m.state).put("source",m.source)) }
+    }.toString()
+
+    private fun decode(raw: String?): List<MatchRow> = try {
+        val arr = org.json.JSONArray(raw ?: "[]")
+        (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            MatchRow(o.optString("id"),o.optString("sport"),o.optString("league"),o.optString("date"),o.optString("home"),o.optString("away"),if(o.isNull("hs")) null else o.optInt("hs"),if(o.isNull("as")) null else o.optInt("as"),o.optString("state"),o.optString("source"))
+        }
+    } catch (_: Exception) { emptyList() }
+
+    private fun getJson(address: String): JSONObject {
+        val conn = URL(address).openConnection() as HttpURLConnection
+        conn.connectTimeout = 15000; conn.readTimeout = 20000
+        conn.setRequestProperty("User-Agent", "Mozilla/5.0 GOAL-SCANNER-NB/1.1")
+        try {
+            val code = conn.responseCode
+            if (code !in 200..299) error("HTTP $code")
+            return JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+        } finally { conn.disconnect() }
+    }
+}
