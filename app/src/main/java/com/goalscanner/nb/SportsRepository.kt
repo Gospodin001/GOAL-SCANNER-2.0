@@ -264,6 +264,24 @@ object SportsRepository {
         }
     } catch (_: Exception) { emptyList() }
 
+    private fun parseIceHockey(data: org.json.JSONArray, target: MutableList<MatchRow>, allowedIds: Set<String>) {
+        for (i in 0 until data.length()) {
+            val game = data.optJSONObject(i) ?: continue
+            val league = game.optJSONObject("league") ?: continue
+            if (league.optString("id") !in allowedIds) continue
+            val home = game.optJSONObject("home_team")?.optString("name").orEmpty()
+            val away = game.optJSONObject("away_team")?.optString("name").orEmpty()
+            val status = game.optString("status")
+            val done = status == "final" || status == "awarded"
+            val hs = if (game.isNull("home_goals")) null else game.optInt("home_goals")
+            val ascore = if (game.isNull("away_goals")) null else game.optInt("away_goals")
+            if (home.isBlank() || away.isBlank()) continue
+            target += MatchRow(game.optString("id"), "Хоккей", league.optString("name"),
+                game.optString("start_time").ifBlank { game.optString("date") }, home, away,
+                if (done) hs else null, if (done) ascore else null, status, "Ice Hockey API")
+        }
+    }
+
     private fun parseHandball(json: JSONObject, target: MutableList<MatchRow>, finished: Boolean) {
         val data = json.optJSONArray("data") ?: return
         for (i in 0 until data.length()) {
@@ -285,11 +303,11 @@ object SportsRepository {
         }
     }
 
-    private fun getJson(address: String, apiKey: String? = null): JSONObject {
+    private fun getJson(address: String, apiKey: String? = null, apiKeyHeader: String = "Authorization"): JSONObject {
         val conn = URL(address).openConnection() as HttpURLConnection
         conn.connectTimeout = 15000; conn.readTimeout = 20000
         conn.setRequestProperty("User-Agent", "Mozilla/5.0 GOAL-SCANNER-NB/1.1")
-        if (!apiKey.isNullOrBlank()) conn.setRequestProperty("Authorization", "Bearer $apiKey")
+        if (!apiKey.isNullOrBlank()) conn.setRequestProperty(apiKeyHeader, if (apiKeyHeader == "Authorization") "Bearer $apiKey" else apiKey)
         try {
             val code = conn.responseCode
             if (code !in 200..299) error("HTTP $code")
