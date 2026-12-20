@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -49,6 +50,8 @@ private fun GoalScannerApp() {
     var tab by remember { mutableStateOf("Предстоящие") }
     var highOnly by remember { mutableStateOf(false) }
     var lastError by remember { mutableStateOf("") }
+    var handballKey by remember { mutableStateOf(context.getSharedPreferences("goal_scanner_data", 0).getString("handball_api_key", "").orEmpty()) }
+    val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
 
     fun refresh() {
@@ -94,6 +97,23 @@ private fun GoalScannerApp() {
                     FilterChip(selected = sport == item, onClick = { sport = item; rows = emptyList(); warnings = listOf("Нажми «Сканировать» для загрузки $item.") }, label = { Text(item, fontSize = 10.sp) },
                         colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Accent, selectedLabelColor = Bg))
                 }
+            }
+            if (sport == "Гандбол") {
+                Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(13.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(10.dp)) {
+                        Text("БЕСПЛАТНЫЙ КЛЮЧ HANDBALL API", color = Accent, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                        OutlinedTextField(value = handballKey, onValueChange = { handballKey = it },
+                            modifier = Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Вставь API-ключ") },
+                            label = { Text("API key") })
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = { uriHandler.openUri("https://handballapi.com/") }) { Text("Получить бесплатный ключ") }
+                            Spacer(Modifier.weight(1f))
+                            Button(onClick = { context.getSharedPreferences("goal_scanner_data", 0).edit().putString("handball_api_key", handballKey.trim()).apply(); refresh() },
+                                colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Bg)) { Text("Сохранить") }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
             }
             Spacer(Modifier.height(10.dp))
             Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(13.dp)) {
