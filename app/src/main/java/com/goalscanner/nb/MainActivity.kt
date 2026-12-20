@@ -178,8 +178,10 @@ private fun MatchCard(match: MatchRow, analysis: Analysis?) {
                 Divider(color = Bg)
                 Spacer(Modifier.height(7.dp))
                 Text("П1 ${analysis.homeProbability}%  ·  X ${analysis.drawProbability}%  ·  П2 ${analysis.awayProbability}%", color = Color.White, fontSize = 11.sp)
-                Text("Ожидаемый тотал: ${"%.1f".format(java.util.Locale.US, analysis.expectedTotal)}  |  ТБ ${analysis.overLine}: ${analysis.overProbability}%", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                Text("Выборка: ${analysis.sample} последних матчей на команду · Hot Trend: ${match.home} — ${analysis.hotHome}; ${match.away} — ${analysis.hotAway}", color = Muted, fontSize = 9.sp)
+                Text("Ожидаемый тотал: ${"%.1f".format(java.util.Locale.US, analysis.expectedTotal)}", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text(analysis.totalLines.joinToString("  ·  ") { "ТБ ${it.first}: ${it.second}%" }, color = Color.White, fontSize = 10.sp)
+                Text("Выборка: ${analysis.sample} последних матчей на команду · H2H в архиве: ${analysis.h2hCount}", color = Muted, fontSize = 9.sp)
+                Text("Hot Trend — точность сохранённых прогнозов: ${match.home}: ${analysis.hotHome}; ${match.away}: ${analysis.hotAway}", color = Muted, fontSize = 9.sp)
                 if (analysis.sample < 5) Text("Недостаточно истории для надёжного HIGH", color = Warning, fontSize = 10.sp)
                 else if (analysis.high) Text("HIGH: оценка ТБ выше 70%", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             }
