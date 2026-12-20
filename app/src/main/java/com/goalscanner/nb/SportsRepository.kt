@@ -188,7 +188,7 @@ object SportsRepository {
         if (rows.isEmpty()) warnings += "Источник не вернул матчи за выбранный период."
         val label = when (sport) {
             "Футбол" -> if (prefs.getString("sportapi_key", "").orEmpty().isNotBlank()) "SportAPI · 147 лиг и кубков, фильтр взрослых команд" else "ESPN Soccer · глобальная лента (ключ SportAPI расширяет охват)"
-            "Хоккей" -> "ESPN NHL · только НХЛ"
+            "Хоккей" -> if (prefs.getString("hockey_api_key", "").orEmpty().isNotBlank()) "Ice Hockey API · взрослые мужские лиги" else "ESPN NHL · только НХЛ (ключ расширяет охват)"
             "Баскетбол" -> if (prefs.getString("sportapi_key", "").orEmpty().isNotBlank()) "SportAPI · доступные лиги по бесплатному ключу" else "ESPN NBA · только НБА (ключ SportAPI расширяет охват)"
             else -> "Handball API · нужен бесплатный ключ"
         }
@@ -329,7 +329,7 @@ object SportsRepository {
             val hs = if (home == null || home.isNull("score")) null else home.optInt("score")
             val ascore = if (away == null || away.isNull("score")) null else away.optInt("score")
             target += MatchRow(game.optString("id"), "Баскетбол", leagueName, game.optString("start"),
-                homeName, awayName, if (done) hs else null, if (done) ascore else null, status, "SportAPI")
+                homeName, awayName, hs, ascore, status, "SportAPI")
         }
     }
 
