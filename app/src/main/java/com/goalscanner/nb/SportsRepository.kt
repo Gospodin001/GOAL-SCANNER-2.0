@@ -30,7 +30,7 @@ data class ScanResult(val matches: List<MatchRow>, val updatedAt: String, val wa
 
 object SportsRepository {
     private const val PREFS = "goal_scanner_data"
-    private val excluded = listOf("women", "woman", "female", "ladies", "girls", "youth", "junior", "academy", "reserve", " u17", " u18", " u19", " u20", " u21", " u23", "ii ", " b team")
+    private val excluded = listOf("women", "woman", "women's", "female", "ladies", "girls", "frauen", "kvind", "kvinn", "kvinna", "damen", "mujer", "femmes", "femen", "wnba", "youth", "junior", "academy", "reserve", " u17", " u18", " u19", " u20", " u21", " u23", "u-17", "u-18", "u-19", "u-20", "u-21", "u-23", "under-17", "under-18", "under-19", "under-20", "under-21", " ii", " iii", " iv", " b team")
 
     fun scan(context: Context, sport: String): ScanResult {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -55,8 +55,12 @@ object SportsRepository {
                 try {
                     val from = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(start.time)
                     val to = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(now.time)
-                    val results = getJson("https://api.handballapi.com/v1/results/range?from=$from&to=$to&per_page=200", apiKey)
-                    parseHandball(results, fresh, true)
+                    for (page in 1..5) {
+                        val results = getJson("https://api.handballapi.com/v1/results/range?from=$from&to=$to&per_page=200&page=$page", apiKey)
+                        val data = results.optJSONArray("data") ?: break
+                        parseHandball(results, fresh, true)
+                        if (data.length() < 200) break
+                    }
                     val fixtures = getJson("https://api.handballapi.com/v1/fixtures?days=3&per_page=200", apiKey)
                     parseHandball(fixtures, fresh, false)
                 } catch (e: Exception) {
