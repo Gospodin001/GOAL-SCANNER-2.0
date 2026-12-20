@@ -7,10 +7,10 @@ android {
     namespace = "com.goalscanner.nb"
     compileSdk = 35
     defaultConfig {
-        applicationId = "com.goalscanner.nb"
+        applicationId = "com.goalscanner.nbscanner"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
+        versionCode = 1
         versionName = "1.1"
     }
     buildFeatures { compose = true }
