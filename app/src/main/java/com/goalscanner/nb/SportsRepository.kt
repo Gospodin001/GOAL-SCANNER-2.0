@@ -16,7 +16,8 @@ data class MatchRow(
     val home: String, val away: String, val homeScore: Int?, val awayScore: Int?,
     val state: String, val source: String
 ) {
-    val finished: Boolean get() = homeScore != null && awayScore != null
+    val finished: Boolean get() = homeScore != null && awayScore != null && state.lowercase(Locale.ROOT) in listOf("post", "final", "ft", "aet", "pens", "awarded")
+    val hasScore: Boolean get() = homeScore != null && awayScore != null
     val total: Int? get() = if (finished) homeScore!! + awayScore!! else null
 }
 data class Analysis(
@@ -225,7 +226,7 @@ object SportsRepository {
         val drawP = if (match.sport == "Футбол") 25 else 0
         val adjustedHome = if (drawP > 0) (homeP * 0.75).toInt() else homeP
         val adjustedAway = if (drawP > 0) (awayP * 0.75).toInt() else awayP
-        if (!match.finished && expected > 0) recordForecast(context, match, if (adjustedHome >= adjustedAway) match.home else match.away)
+        if (match.state.lowercase(Locale.ROOT) in listOf("pre", "scheduled", "ns") && expected > 0) recordForecast(context, match, if (adjustedHome >= adjustedAway) match.home else match.away)
         val hTrend = trend(context, match.home)
         val aTrend = trend(context, match.away)
         return Analysis(expected, line, over, adjustedHome, drawP, adjustedAway, minOf(h.size, a.size), h2hCount, lines, hTrend, aTrend, over >= 70 && minOf(h.size, a.size) >= 5)
@@ -307,7 +308,7 @@ object SportsRepository {
             val hs = if (game.isNull("home_score")) null else game.optInt("home_score")
             val ascore = if (game.isNull("away_score")) null else game.optInt("away_score")
             target += MatchRow(game.optString("id"), "Футбол", league, game.optString("datetime"),
-                home, away, if (done) hs else null, if (done) ascore else null, status, "SportAPI")
+                home, away, hs, ascore, status, "SportAPI")
         }
     }
 
@@ -346,7 +347,7 @@ object SportsRepository {
             if (home.isBlank() || away.isBlank()) continue
             target += MatchRow(game.optString("id"), "Хоккей", league.optString("name"),
                 game.optString("start_time").ifBlank { game.optString("date") }, home, away,
-                if (done) hs else null, if (done) ascore else null, status, "Ice Hockey API")
+                hs, ascore, status, "Ice Hockey API")
         }
     }
 
