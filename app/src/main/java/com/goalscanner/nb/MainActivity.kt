@@ -73,6 +73,8 @@ private fun GoalScannerApp() {
         }
     }
 
+    LaunchedEffect(sport) { refresh() }
+
     val today = LocalDate.now()
     val upcoming = rows.filter { !it.finished && safeDate(it.date)?.let { d -> !d.isBefore(today) && !d.isAfter(today.plusDays(3)) } == true }
     val recent = rows.filter { it.finished && safeDate(it.date)?.let { d -> !d.isBefore(today.minusDays(2)) && !d.isAfter(today) } == true }
