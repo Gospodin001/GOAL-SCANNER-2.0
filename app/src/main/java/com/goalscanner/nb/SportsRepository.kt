@@ -238,7 +238,7 @@ object SportsRepository {
         }.map { totalLine -> totalLine to combinedProbability(totalLine) }
         val h2hCount = past.count { (it.home == match.home && it.away == match.away) || (it.home == match.away && it.away == match.home) }
         val homeDiff = h.mapNotNull { row -> row.total?.let { if (row.home == match.home) (row.homeScore!! - row.awayScore!!) else (row.awayScore!! - row.homeScore!!) } }.take(5).averageIntOrZero()
-        val awayDiff = a.mapNotNull { row -> row.total?.let { if (row.home == match.away) (row.homeScore!! - row.awayScore!!) else (row.awayScore!! - row.homeScore!!) } }.take(5).averageOrZero()
+        val awayDiff = a.mapNotNull { row -> row.total?.let { if (row.home == match.away) (row.homeScore!! - row.awayScore!!) else (row.awayScore!! - row.homeScore!!) } }.take(5).averageIntOrZero()
         val edge = homeDiff - awayDiff
         val homeP = (50 + edge * 2.2).toInt().coerceIn(5, 90)
         val awayP = 100 - homeP
