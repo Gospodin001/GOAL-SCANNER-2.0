@@ -112,8 +112,22 @@ object SportsRepository {
                     warnings += "Ice Hockey API: ${e.message ?: e.javaClass.simpleName}"
                 }
             }
-        } else if (sport == "Баскетбол" && prefs.getString("basketball_api_key", "").orEmpty().isNotBlank()) {
-            val apiKey = prefs.getString("basketball_api_key", "").orEmpty()
+        } else if (sport == "Футбол" && prefs.getString("sportapi_key", "").orEmpty().isNotBlank()) {
+            val apiKey = prefs.getString("sportapi_key", "").orEmpty()
+            try {
+                val day = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { add(Calendar.DAY_OF_YEAR, -30) }
+                val endDay = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { add(Calendar.DAY_OF_YEAR, 3) }
+                val dayFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+                while (!day.after(endDay)) {
+                    val date = dayFormat.format(day.time)
+                    parseFootball(getJson("https://sportapi.ai/api/fixtures/date/$date", apiKey, "X-Api-Key"), fresh)
+                    day.add(Calendar.DAY_OF_YEAR, 1)
+                }
+            } catch (e: Exception) {
+                warnings += "SportAPI Football: ${e.message ?: e.javaClass.simpleName}"
+            }
+        } else if (sport == "Баскетбол" && prefs.getString("sportapi_key", "").orEmpty().isNotBlank()) {
+            val apiKey = prefs.getString("sportapi_key", "").orEmpty()
             try {
                 val day = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { add(Calendar.DAY_OF_YEAR, -30) }
                 val endDay = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { add(Calendar.DAY_OF_YEAR, 3) }
@@ -172,9 +186,9 @@ object SportsRepository {
         if (deduped.isEmpty() && rows.isNotEmpty()) warnings += "КЭШ: данные обновлялись $updated. Расписание может быть устаревшим."
         if (rows.isEmpty()) warnings += "Источник не вернул матчи за выбранный период."
         val label = when (sport) {
-            "Футбол" -> "ESPN Soccer · глобальная лента"
+            "Футбол" -> if (prefs.getString("sportapi_key", "").orEmpty().isNotBlank()) "SportAPI · 147 лиг и кубков, фильтр взрослых команд" else "ESPN Soccer · глобальная лента (ключ SportAPI расширяет охват)"
             "Хоккей" -> "ESPN NHL · только НХЛ"
-            "Баскетбол" -> if (prefs.getString("basketball_api_key", "").orEmpty().isNotBlank()) "SportAPI · доступные лиги по бесплатному ключу" else "ESPN NBA · только НБА (ключ SportAPI расширяет охват)"
+            "Баскетбол" -> if (prefs.getString("sportapi_key", "").orEmpty().isNotBlank()) "SportAPI · доступные лиги по бесплатному ключу" else "ESPN NBA · только НБА (ключ SportAPI расширяет охват)"
             else -> "Handball API · нужен бесплатный ключ"
         }
         return ScanResult(rows, updated, warnings, label)
@@ -278,6 +292,24 @@ object SportsRepository {
             MatchRow(o.optString("id"),o.optString("sport"),o.optString("league"),o.optString("date"),o.optString("home"),o.optString("away"),if(o.isNull("hs")) null else o.optInt("hs"),if(o.isNull("as")) null else o.optInt("as"),o.optString("state"),o.optString("source"))
         }
     } catch (_: Exception) { emptyList() }
+
+    private fun parseFootball(json: JSONObject, target: MutableList<MatchRow>) {
+        val data = json.optJSONArray("data") ?: return
+        for (i in 0 until data.length()) {
+            val game = data.optJSONObject(i) ?: continue
+            val home = game.optString("home_team")
+            val away = game.optString("away_team")
+            val league = game.optString("league_name")
+            val combined = "$home $away $league".lowercase(Locale.ROOT)
+            if (home.isBlank() || away.isBlank() || excluded.any { combined.contains(it) }) continue
+            val status = game.optString("status")
+            val done = status in listOf("FT", "AET", "PENS", "FINAL")
+            val hs = if (game.isNull("home_score")) null else game.optInt("home_score")
+            val ascore = if (game.isNull("away_score")) null else game.optInt("away_score")
+            target += MatchRow(game.optString("id"), "Футбол", league, game.optString("datetime"),
+                home, away, if (done) hs else null, if (done) ascore else null, status, "SportAPI")
+        }
+    }
 
     private fun parseBasketball(json: JSONObject, target: MutableList<MatchRow>) {
         val data = json.optJSONArray("data") ?: return
