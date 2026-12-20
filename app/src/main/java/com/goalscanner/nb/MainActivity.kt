@@ -193,8 +193,9 @@ private fun MatchCard(match: MatchRow, analysis: Analysis?) {
                 Text(analysis.totalLines.joinToString("  ·  ") { "ТБ ${it.first}: ${it.second}%" }, color = Color.White, fontSize = 10.sp)
                 Text("Выборка: ${analysis.sample} последних матчей на команду · H2H за доступные 30 дней: ${analysis.h2hCount}", color = Muted, fontSize = 9.sp)
                 Text("Hot Trend — точность сохранённых прогнозов: ${match.home}: ${analysis.hotHome}; ${match.away}: ${analysis.hotAway}", color = Muted, fontSize = 9.sp)
-                if (analysis.sample < 5) Text("Недостаточно истории для надёжного HIGH", color = Warning, fontSize = 10.sp)
-                else if (analysis.high) Text("HIGH: оценка ТБ выше 70%", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                if (analysis.sample < 5) Text("Недостаточно истории: нужно минимум 5 матчей на команду", color = Warning, fontSize = 10.sp)
+                if (!analysis.reliable) Text("Расхождение модели и истории больше 20 п.п. — сигнал ненадёжен", color = Warning, fontSize = 10.sp)
+                if (analysis.high) Text("HIGH: пройден порог модели и проверка надёжности", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
