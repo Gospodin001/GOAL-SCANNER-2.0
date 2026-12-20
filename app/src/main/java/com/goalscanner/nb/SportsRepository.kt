@@ -46,7 +46,21 @@ object SportsRepository {
         val warnings = mutableListOf<String>()
         val fresh = mutableListOf<MatchRow>()
         if (sport == "Гандбол") {
-            warnings += "Для гандбола найден специализированный источник Handball API. Он требует бесплатный ключ аккаунта; подключение ключа ещё не настроено."
+            val apiKey = prefs.getString("handball_api_key", "").orEmpty()
+            if (apiKey.isBlank()) {
+                warnings += "Для гандбола нужен бесплатный ключ Handball API. Добавь его в поле ниже; Premium не требуется."
+            } else {
+                try {
+                    val from = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(start.time)
+                    val to = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(now.time)
+                    val results = getJson("https://api.handballapi.com/v1/results/range?from=$from&to=$to&per_page=200", apiKey)
+                    parseHandball(results, fresh, true)
+                    val fixtures = getJson("https://api.handballapi.com/v1/fixtures?days=3&per_page=200", apiKey)
+                    parseHandball(fixtures, fresh, false)
+                } catch (e: Exception) {
+                    warnings += "Handball API: ${e.message ?: e.javaClass.simpleName}"
+                }
+            }
         } else {
             urls.forEach { endpoint ->
                 try {
@@ -192,10 +206,32 @@ object SportsRepository {
         }
     } catch (_: Exception) { emptyList() }
 
-    private fun getJson(address: String): JSONObject {
+    private fun parseHandball(json: JSONObject, target: MutableList<MatchRow>, finished: Boolean) {
+        val data = json.optJSONArray("data") ?: return
+        for (i in 0 until data.length()) {
+            val item = data.optJSONObject(i) ?: continue
+            val home = item.optJSONObject("home") ?: continue
+            val away = item.optJSONObject("away") ?: continue
+            val comp = item.optJSONObject("competition")
+            val homeName = home.optString("name")
+            val awayName = away.optString("name")
+            val league = comp?.optString("name").orEmpty()
+            val combined = "$homeName $awayName $league".lowercase(Locale.ROOT)
+            if (excluded.any { combined.contains(it) }) continue
+            val homeGoals = if (home.isNull("goals")) null else home.optInt("goals")
+            val awayGoals = if (away.isNull("goals")) null else away.optInt("goals")
+            val isDone = finished && homeGoals != null && awayGoals != null
+            target += MatchRow(item.optString("id"), "Гандбол", league, item.optString("date_utc"), homeName, awayName,
+                if (isDone) homeGoals else null, if (isDone) awayGoals else null,
+                if (isDone) "post" else "pre", "Handball API")
+        }
+    }
+
+    private fun getJson(address: String, apiKey: String? = null): JSONObject {
         val conn = URL(address).openConnection() as HttpURLConnection
         conn.connectTimeout = 15000; conn.readTimeout = 20000
         conn.setRequestProperty("User-Agent", "Mozilla/5.0 GOAL-SCANNER-NB/1.1")
+        if (!apiKey.isNullOrBlank()) conn.setRequestProperty("Authorization", "Bearer $apiKey")
         try {
             val code = conn.responseCode
             if (code !in 200..299) error("HTTP $code")
