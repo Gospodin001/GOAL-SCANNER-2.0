@@ -163,7 +163,8 @@ private fun GoalScannerApp() {
                     items(display, key = { it.id }) { match -> MatchCard(match, if (match.finished) null else SportsRepository.analyze(context, match)) }
                 }
             }
-            Text("Источники не гарантируют полный охват всех стран и лиг. Прогноз — статистическая оценка, не гарантия результата.", color = Muted, fontSize = 9.sp)
+            Text("Коэффициенты NB-Bet не подключены: приложение анализирует результаты и расписание из спортивных источников.", color = Warning, fontSize = 9.sp)
+            Text("Охват зависит от провайдера. Прогноз — статистическая оценка, не гарантия результата.", color = Muted, fontSize = 9.sp)
         }
     }
 }
@@ -190,7 +191,7 @@ private fun MatchCard(match: MatchRow, analysis: Analysis?) {
                 Spacer(Modifier.height(7.dp))
                 Text("П1 ${analysis.homeProbability}%  ·  X ${analysis.drawProbability}%  ·  П2 ${analysis.awayProbability}%", color = Color.White, fontSize = 11.sp)
                 Text("Ожидаемый тотал: ${"%.1f".format(java.util.Locale.US, analysis.expectedTotal)}", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                Text(analysis.totalLines.joinToString("  ·  ") { "ТБ ${it.first}: ${it.second}%" }, color = Color.White, fontSize = 10.sp)
+                Text(analysis.totalLines.joinToString("  ·  ") { "ТБ ${it.first}: ${it.second}% / ТМ: ${100 - it.second}%" }, color = Color.White, fontSize = 10.sp)
                 Text("Выборка: ${analysis.sample} последних матчей на команду · H2H за доступные 30 дней: ${analysis.h2hCount}", color = Muted, fontSize = 9.sp)
                 Text("Hot Trend — точность сохранённых прогнозов: ${match.home}: ${analysis.hotHome}; ${match.away}: ${analysis.hotAway}", color = Muted, fontSize = 9.sp)
                 if (analysis.sample < 5) Text("Недостаточно истории: нужно минимум 5 матчей на команду", color = Warning, fontSize = 10.sp)
